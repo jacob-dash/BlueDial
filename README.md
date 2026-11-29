@@ -19,12 +19,12 @@
 
 BlueDial is a small native Windows app (shown as **Phone** on Windows) that pairs with an iPhone over Bluetooth and turns the PC into a hands-free headset for it. You can:
 
-- 📞 **Place and answer real cellular calls** from the PC, using your iPhone's carrier plan
-- 🎧 **Talk through your PC headset**, and optionally share PC sound (music, a browser tab) with the caller
-- 💬 **Read and send texts** in a chat-bubble conversation view
-- 👥 **Browse and search contacts** synced from the phone
-- 🗂️ **Import older SMS and iMessage history** from a local, unencrypted iPhone backup (read-only)
-- 📎 **Send attachments** through Bluetooth MMS or a short-lived local Wi-Fi handoff to the iPhone
+- **Place and answer real cellular calls** from the PC, using your iPhone's carrier plan
+- **Talk through your PC headset**, and optionally share PC sound (music, a browser tab) with the caller
+- **Read and send texts** in a chat-bubble conversation view
+- **Browse and search contacts** synced from the phone
+- **Import older SMS and iMessage history** from a local, unencrypted iPhone backup (read-only)
+- **Send attachments** through Bluetooth MMS or a short-lived local Wi-Fi handoff to the iPhone
 
 It's a single ~1 MB executable with no account, no cloud service and no subscription. Everything stays on your PC.
 
@@ -57,11 +57,11 @@ It is registered as a packaged desktop app (`AppxManifest.xml`) so Windows treat
 1. Clone or download this repo.
 2. Double-click **`Start Phone.cmd`**. It registers the app for your Windows account and launches it.
    If Windows asks for Developer Mode, the launcher opens the right settings page. Enable it and run the launcher again.
-3. In the app, open the **⚙ gear → Bluetooth → Pair phone**, then approve the matching code on the iPhone.
+3. In the app, open the **gear icon → Bluetooth → Pair phone**, then approve the matching code on the iPhone.
 
 ### Turn on messages and contacts (on the iPhone)
 
-**Settings → Bluetooth → ⓘ next to your PC**, then enable:
+**Settings → Bluetooth → (i) next to your PC**, then enable:
 
 - **Show Notifications** for texts
 - **Sync Contacts** for the address book (pick which groups to share)
@@ -98,7 +98,7 @@ Over Bluetooth, iOS only shares recent incoming messages. To see full history, i
 2. Under **General**, back up to this computer with **Encrypt local backup unchecked**.
 3. **Manage Backups → right-click → Show in Explorer**, then find the folder containing `Manifest.db`
    (usually `%USERPROFILE%\Apple\MobileSync\Backup\<device-id>`).
-4. In BlueDial: **⚙ → Import iPhone backup**, then choose that folder.
+4. In BlueDial: **Settings → Import iPhone backup**, then choose that folder.
 
 The backup is opened read-only. **Unlink backup** removes it from BlueDial again.
 If *Messages in iCloud* is on, the local backup may not contain everything.
