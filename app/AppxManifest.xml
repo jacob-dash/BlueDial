@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+ xmlns:uap13="http://schemas.microsoft.com/appx/manifest/uap/windows10/13"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ IgnorableNamespaces="uap uap10 uap13 rescap">
+ <Identity Name="Local.BlueDial" Publisher="CN=BlueDialLocal" Version="0.11.0.0" ProcessorArchitecture="x64" />
+ <Properties><DisplayName>Phone</DisplayName><PublisherDisplayName>Local experiment</PublisherDisplayName><Logo>Assets\Logo.png</Logo></Properties>
+ <Resources><Resource Language="en-us" /></Resources>
+ <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.20348.0" MaxVersionTested="10.0.26200.0" /></Dependencies>
+ <Applications><Application Id="App" Executable="BlueDial.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+ <uap:VisualElements DisplayName="Phone" Description="iPhone calls and text conversations over Bluetooth" BackgroundColor="#0D121C" Square150x150Logo="Assets\Logo.png" Square44x44Logo="Assets\SmallLogo.png" />
+ <Extensions><uap13:Extension Category="windows.phoneCallActivation" uap10:Parameters="--phone-call" /></Extensions>
+ </Application></Applications>
+ <Capabilities><rescap:Capability Name="runFullTrust" /><rescap:Capability Name="phoneLineTransportManagement" /><uap:Capability Name="phoneCall" /><DeviceCapability Name="bluetooth" /><DeviceCapability Name="microphone" /></Capabilities>
+</Package>
