@@ -6,6 +6,31 @@ try {
     $package = Get-AppxPackage -Name Local.BlueDial
     [xml]$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'app/AppxManifest.xml') -Raw
     $expectedVersion = [version]$manifest.Package.Identity.Version
+    $appFolder = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'app')).Path.TrimEnd('\')
+    $registeredFolder = if ($package -and $package.InstallLocation) { $package.InstallLocation.TrimEnd('\') } else { '' }
+    $wrongLocation = $false
+    if ($package) {
+        $registeredExe = Join-Path $registeredFolder 'BlueDial.exe'
+        if (-not (Test-Path -LiteralPath $registeredExe)) {
+            $wrongLocation = $true
+        } elseif ($registeredFolder -ne $appFolder) {
+            # Different spellings can name the same folder (junctions such as C:\Users\<alias>).
+            # Only re-register when the registered folder really holds different files; removing
+            # the package also drops Windows' calling registration for the phone.
+            $sameFolder = $true
+            foreach ($file in 'BlueDial.exe', 'AppxManifest.xml') {
+                $a = Get-FileHash -LiteralPath (Join-Path $registeredFolder $file) -ErrorAction SilentlyContinue
+                $b = Get-FileHash -LiteralPath (Join-Path $appFolder $file)
+                if (-not $a -or $a.Hash -ne $b.Hash) { $sameFolder = $false }
+            }
+            $wrongLocation = -not $sameFolder
+        }
+    }
+    if ($wrongLocation) {
+        # The package was registered from a folder that moved or was deleted (0x80070002 on launch).
+        Remove-AppxPackage -Package $package.PackageFullName
+        $package = $null
+    }
     if (-not $package -or [version]$package.Version -lt $expectedVersion) {
         Add-AppxPackage -Register (Join-Path $PSScriptRoot 'app/AppxManifest.xml')
         $package = Get-AppxPackage -Name Local.BlueDial
