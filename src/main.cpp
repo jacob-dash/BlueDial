@@ -53,6 +53,7 @@ bool showingTexts=false,textBusy=false;
 void updateTextControls();
 void openMessageProfile(std::wstring const& device);
 void phoneOffline();
+void requestPhoneServices(std::wstring const& name,std::wstring const& id);
 std::shared_ptr<blueMessages::Client> textClient;
 std::shared_ptr<blueMessages::Notifications> textNotifications;
 std::wstring textClientPhone;
@@ -63,6 +64,9 @@ HBRUSH background, fieldBackground;
 HBRUSH panelBackground;
 bool busy=false, closing=false, polling=false, reconnect=true, detailsVisible=false;
 HANDLE instanceMutex=nullptr;
+// Consecutive Hands-Free connection refusals; slows automatic retries so a
+// phone that is not accepting calls is not hammered every few seconds.
+int connectFailures=0, retryTicks=0;
 std::wstring preferredDevice, connectedName, lastCallSummary;
 std::filesystem::path preferencesPath;
 struct Device { std::wstring name, id; };
@@ -224,7 +228,23 @@ void connectPhone() {
             ui([]{status(L"Windows did not register the calling endpoint. Close Phone and run Start Phone.cmd to ensure the current call-activation manifest is installed.");});return;
         }
         ui([transport]{activeTransport=transport;});
-        if(!waitFor(transport.ConnectAsync())) {ui([]{status(L"Windows registered the app, but the iPhone call connection failed. Keep the phone unlocked, Disconnect, then retry.");});return;}
+        bool connected=waitFor(transport.ConnectAsync());
+        if(!connected) {
+            // A stale registration can survive app re-registration; refresh it once.
+            transport.UnregisterApp();transport.RegisterApp();
+            connected=transport.IsRegistered() && waitFor(transport.ConnectAsync());
+        }
+        if(!connected) {
+            ui([d]{
+                ++connectFailures;
+                if(connectFailures<3) status(L"The iPhone did not accept the call connection. Retrying...");
+                else status(L"Windows sees "+d.name+L", but it is not accepting the calling (Hands-Free) connection. On the iPhone, open Settings > Bluetooth and tap this PC, or turn the iPhone's Bluetooth off and on. Retrying every minute.");
+                // Texts and contacts use their own Bluetooth profiles; reach them even without calls.
+                requestPhoneServices(d.name,d.id);
+            });
+            return;
+        }
+        ui([]{connectFailures=0;});
         auto line=findLine(d.id);
         ui([line,d] {
             activeLine=line;
@@ -232,7 +252,7 @@ void connectPhone() {
                 connectedName=d.name;preferredDevice=d.id;
                 std::ofstream(preferencesPath)<<to_string(d.id);
                 status(L"Connected to "+d.name+L". Calls use your existing phone number.");
-                openMessageProfile(d.id);
+                requestPhoneServices(d.name,d.id);
             }
             else status(L"Transport connected, but Windows exposed no dialable line for this phone. Calling is unavailable; Bluetooth connection is not proof of call support.");
         });
@@ -302,6 +322,21 @@ blueMessages::Client& messageClient(std::wstring const& phone) {
 HWND control(LPCWSTR,LPCWSTR,DWORD,int,int,int,int,int);
 void rounded(HDC,int,int,int,int,int,COLORREF);
 #include "texts.h"
+
+// iOS only offers "Show Notifications" (MAP) and "Sync Contacts" (PBAP) for a paired
+// PC after that PC first asks for them, and shows its permission prompt at that moment.
+// Ask once per phone per session, independently of the Hands-Free calling link.
+void requestPhoneServices(std::wstring const& name,std::wstring const& id) {
+    static std::wstring requested;
+    connectedName=name;
+    if(preferredDevice!=id){preferredDevice=id;std::ofstream(preferencesPath)<<to_string(id);}
+    openMessageProfile(id);
+    if(requested==id) return;
+    requested=id;
+    fetchListing(false,false);
+    if(contacts::attempted!=library::profileEpoch) syncPhonebook();
+    updateTextControls();
+}
 
 void dial() {
     if(!activeLine) return;
@@ -740,7 +775,7 @@ LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_TIMER:
         if(wp==blueDock::attachTimer){blueDock::checkAttachment(hwnd);return 0;}
         if(wp==1){KillTimer(hwnd,1);restoreBluetooth();log(L"Discovery window ended; original Bluetooth visibility restored.");}
-        if(wp==2&&!busy&&!activeLine&&reconnect)scan(true);
+        if(wp==2&&!busy&&!activeLine&&reconnect&&(connectFailures<3||++retryTicks%5==0))scan(true);
         if(wp==3&&!busy&&activeLine){
             if(calls.empty())callPlayback::rememberSpeaker();
             pollCalls(false);
@@ -776,8 +811,8 @@ LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             case SaveName:saveContactName();break;
             case KeepHistory:toggleHistory();break;
             case Backspace:SendMessageW(numberBox,EM_SETSEL,static_cast<WPARAM>(-1),-1);SendMessageW(numberBox,WM_CHAR,VK_BACK,0);break;
-            case Refresh:if(!busy){reconnect=true;scan();}break;
-            case ConnectPhone:if(!busy)connectPhone();break;
+            case Refresh:if(!busy){reconnect=true;connectFailures=0;scan();}break;
+            case ConnectPhone:if(!busy){connectFailures=0;connectPhone();}break;
             case DisconnectPhone:if(!busy && activeTransport){++callPollRevision;reconnect=false;phoneOffline();auto transport=activeTransport;activeLine=nullptr;calls.clear();work([transport]{transport.UnregisterApp();ui([]{activeTransport=nullptr;status(L"Disconnected. Select Connect when you want to reconnect.");});});}break;
             case Dial:if(!busy)dial();break;
             case Poll:if(!busy)pollCalls();break;
@@ -881,6 +916,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
                     out<<"Registered after: "<<transport.IsRegistered()<<std::endl;
                     bool connected=waitFor(transport.ConnectAsync());
                     out<<"ConnectAsync: "<<connected<<std::endl;
+                    if(!connected) {
+                        transport.UnregisterApp();
+                        out<<"Unregistered for reset: "<<!transport.IsRegistered()<<std::endl;
+                        std::this_thread::sleep_for(std::chrono::seconds(2));
+                        transport.RegisterApp();
+                        out<<"Registered again: "<<transport.IsRegistered()<<std::endl;
+                        connected=waitFor(transport.ConnectAsync());
+                        out<<"ConnectAsync after reset: "<<connected<<std::endl;
+                    }
                     out<<"Audio routing status: "<<static_cast<int>(transport.AudioRoutingStatus())<<" (CanRouteToLocalDevice=1)"<<std::endl;
                     // Check independently of the registration flag, to distinguish a
                     // stale flag from a real inability to connect or expose a line.
