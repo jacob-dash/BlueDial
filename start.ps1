@@ -10,8 +10,10 @@ try {
     $registeredFolder = if ($package -and $package.InstallLocation) { $package.InstallLocation.TrimEnd('\') } else { '' }
     $wrongLocation = $false
     if ($package) {
-        $registeredExe = Join-Path $registeredFolder 'BlueDial.exe'
-        if (-not (Test-Path -LiteralPath $registeredExe)) {
+        # An empty InstallLocation means Windows can't find the registered folder any more; a
+        # relative 'BlueDial.exe' would otherwise be tested against the current directory.
+        $registeredExe = if ($registeredFolder) { Join-Path $registeredFolder 'BlueDial.exe' } else { '' }
+        if (-not $registeredExe -or -not (Test-Path -LiteralPath $registeredExe)) {
             $wrongLocation = $true
         } elseif ($registeredFolder -ne $appFolder) {
             # Different spellings can name the same folder (junctions such as C:\Users\<alias>).
