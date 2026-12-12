@@ -132,10 +132,13 @@ inline std::optional<std::wstring> readSmallFile(std::filesystem::path const& fi
     return text;
 }
 
+// Packaged, Phone cannot create new folders under %LOCALAPPDATA% (MSIX write redirection:
+// nothing appears on disk), so the CRM creates crm\requests and crm\results itself and Phone
+// only writes into them. This covers an unpackaged run (--self-test, a plain exe start).
 inline void prepareFolders(){
-    std::error_code ec;
-    std::filesystem::create_directories(folder/L"requests",ec);
-    std::filesystem::create_directories(folder/L"results",ec);
+    CreateDirectoryW(folder.c_str(),nullptr);
+    CreateDirectoryW((folder/L"requests").c_str(),nullptr);
+    CreateDirectoryW((folder/L"results").c_str(),nullptr);
 }
 
 inline void finish(){
@@ -225,7 +228,12 @@ inline void tick(){
             SetWindowTextW(statusText,L"CRM call request withdrawn.");
             log(L"CRM call request withdrawn.");active.reset();return;
         }
-        if(now>=a.request.expiresMs){SetWindowTextW(statusText,L"CRM call request expired.");finish();}
+        if(now>=a.request.expiresMs){
+            // Clear the stale number too: the CRM's checks (do-not-call, calling hours) were for then.
+            wchar_t text[100]{};GetWindowTextW(numberBox,text,100);
+            if(numberKey(text)==numberKey(a.request.number))SetWindowTextW(numberBox,L"");
+            SetWindowTextW(statusText,L"CRM call request expired.");finish();
+        }
         return;
     }
     if(a.dialPending){
