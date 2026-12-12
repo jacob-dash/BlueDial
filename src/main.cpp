@@ -337,12 +337,14 @@ void requestPhoneServices(std::wstring const& name,std::wstring const& id) {
     if(contacts::attempted!=library::profileEpoch) syncPhonebook();
     updateTextControls();
 }
+#include "crm_handoff.h"
 
 void dial() {
     if(!activeLine) return;
     wchar_t text[100];GetWindowTextW(numberBox,text,100);
     auto number=normalizeNumber(text);
     if(number.empty()) {status(L"Enter a phone number with 3-15 digits; +, spaces, parentheses and hyphens are accepted.");return;}
+    crmHandoff::onDial(number);
     // Initiate from the foreground; use current call control instead of the old system dial dialog.
     try {
         ++callPollRevision;
@@ -358,7 +360,7 @@ void dial() {
                 ui([code]{status(L"The iPhone did not start the call. Windows call result: "+std::to_wstring(code));});return;
             }
             auto call=result.DialedCall();
-            ui([call]{calls.clear();if(call)calls.push_back(call);status(L"Call started through the iPhone.");});
+            ui([call]{calls.clear();if(call)calls.push_back(call);crmHandoff::onDialStarted(call);status(L"Call started through the iPhone.");});
         });
     }
     catch(hresult_error const& e) {status(L"Dial failed: "+errorText(e));}
@@ -678,6 +680,7 @@ LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         BLUETOOTH_FIND_RADIO_PARAMS p{sizeof(p)};auto find=BluetoothFindFirstRadio(&p,&radio);if(find)BluetoothFindRadioClose(find);
         status(hasIdentity()?L"Finding your iPhone automatically...":L"Open Start Phone.cmd to finish Windows setup.");
         updateControls();SetTimer(hwnd,2,12000,nullptr);SetTimer(hwnd,3,2000,nullptr);SetTimer(hwnd,4,20000,nullptr);
+        crmHandoff::prepareFolders();SetTimer(hwnd,crmHandoff::timer,1000,nullptr);
         PostMessageW(hwnd,WM_COMMAND,Refresh,0);return 0;
     }
     case WM_GETMINMAXINFO: {
@@ -774,6 +777,7 @@ LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     case AUTO_CONNECT:if(busy){SetTimer(hwnd,5,300,nullptr);}else if(reconnect&&!activeLine)connectPhone();return 0;
     case WM_TIMER:
         if(wp==blueDock::attachTimer){blueDock::checkAttachment(hwnd);return 0;}
+        if(wp==crmHandoff::timer){crmHandoff::tick();return 0;}
         if(wp==1){KillTimer(hwnd,1);restoreBluetooth();log(L"Discovery window ended; original Bluetooth visibility restored.");}
         if(wp==2&&!busy&&!activeLine&&reconnect&&(connectFailures<3||++retryTicks%5==0))scan(true);
         if(wp==3&&!busy&&activeLine){
@@ -848,7 +852,7 @@ LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(library::importBusy){MessageBoxW(hwnd,L"Phone is reading the backup. Close the app after the import finishes.",L"Phone",MB_OK);return 0;}
         if(busy||textBusy||(contacts::syncing&&contacts::syncEpoch==library::profileEpoch)){MessageBoxW(hwnd,L"A Bluetooth operation is still running. Wait for its result before closing.",L"Phone",MB_OK);return 0;}
         DestroyWindow(hwnd);return 0;
-    case WM_DESTROY:closing=true;callSharing::stop();restoreBluetooth();if(radio)CloseHandle(radio);PostQuitMessage(0);return 0;
+    case WM_DESTROY:if(crmHandoff::active&&crmHandoff::active->dialed)crmHandoff::finish();closing=true;callSharing::stop();restoreBluetooth();if(radio)CloseHandle(radio);PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
@@ -856,7 +860,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     init_apartment(apartment_type::single_threaded);
     wchar_t local[MAX_PATH];GetEnvironmentVariableW(L"LOCALAPPDATA",local,MAX_PATH);
     auto data=std::filesystem::path(local)/L"BlueDial";std::filesystem::create_directories(data);logPath=data/L"session.log";
-    preferencesPath=data/L"preferred-phone.txt";
+    preferencesPath=data/L"preferred-phone.txt";crmHandoff::folder=data/L"crm";
     {std::ifstream in(preferencesPath);std::string saved;std::getline(in,saved);if(!saved.empty())preferredDevice=to_hstring(saved).c_str();}
     if(std::wstring(args).find(L"--probe-messages")!=std::wstring::npos) {
         std::ofstream out(data/L"messaging-probe.txt");
@@ -951,6 +955,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
     if(std::wstring(args).find(L"--self-test")!=std::wstring::npos) {
         bool ok=normalizeNumber(L"+1 (212) 555-0123")==L"+12125550123" && normalizeNumber(L"+abc").empty() && normalizeNumber(L"12").empty() && normalizeNumber(L"123;456").empty() && normalizeNumber(L"1234567890123456").empty() && blueMessages::selfTest();
         bool storageOK=messageStore::selfTest();
+        bool crmOK=crmHandoff::selfTest();
         // Exercise the same final mix used for calls, without opening an audio device.
         std::array<int16_t,2> voice{2400,-2400},output{};
         std::array<int32_t,2> desktop{};
@@ -963,7 +968,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
         report<<(ok?"PASS":"FAIL")<<" number normalization and Bluetooth framing\n";
         report<<(storageOK?"PASS":"FAIL")<<" contact keys, per-device aliases and DPAPI message history\n";
         report<<(micOnly&&mixed?"PASS":"FAIL")<<" microphone alone and microphone mixed with desktop sound\n";
-        return ok&&storageOK&&micOnly&&mixed?0:1;
+        report<<(crmOK?"PASS":"FAIL")<<" CRM dial request parsing\n";
+        return ok&&storageOK&&micOnly&&mixed&&crmOK?0:1;
     }
     // Call activation launches the EXE again. Redirect it to the live window
     // before any discovery, device registration, or controls are created.

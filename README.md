@@ -117,6 +117,21 @@ If *Messages in iCloud* is on, the local backup may not contain everything.
 
 </details>
 
+<details>
+<summary><b>CRM call requests</b></summary>
+
+A local CRM can ask BlueDial to get a call ready. It writes `requests\dial-<call_id>.json` into `%LOCALAPPDATA%\BlueDial\crm\`:
+
+```json
+{"call_id": 7, "number": "+12125550123", "name": "Ann Lee", "company": "Acme", "created_ms": 0, "expires_ms": 0}
+```
+
+BlueDial checks that folder every second, takes the oldest request that has not expired, brings its window forward, fills in the number and shows who it is for. **It never dials by itself**: you press **Call**. One request is handled at a time; expired or malformed files are deleted, and a request the CRM deletes before you call is withdrawn.
+
+When that call ends (or you dial a different number, or the request expires unused), BlueDial writes `results\<call_id>.json` with `call_id`, `number`, `dialed`, `connected`, `started_ms` (null if not dialed), `connected_ms` (or null), `ended_ms` and `duration_s` (connected seconds), then deletes the request. `bluedial.alive` holds the current time in ms, rewritten every 10 seconds while BlueDial runs.
+
+</details>
+
 ## Building from source
 
 Requires **Visual Studio 2022 Build Tools** with *Desktop development with C++* and the Windows SDK.
@@ -147,6 +162,7 @@ src/
   backup.h, library.h                                           iPhone backup import
   handoff.h, received_files.h                                   Wi-Fi attachment handoff
   dock.h, compact_view.h                                        Messenger Dock integration
+  crm_handoff.h                                                 CRM call requests (file drop)
   vendor/qrcode/                                                Nayuki QR Code generator (MIT)
 build.ps1       MSVC build script
 start.ps1       Registers the app package and launches it
