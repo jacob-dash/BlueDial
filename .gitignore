@@ -2,3 +2,4 @@ work/
 *.obj
 *.pdb
 *.ilk
+app/*.before-*.exe
